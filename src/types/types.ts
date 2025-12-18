@@ -31,6 +31,7 @@ export interface Photo {
   taken_at?: string;
   featured: boolean;
   view_count: number;
+  like_count: number;
   created_at: string;
   updated_at: string;
   // 关联数据

@@ -24,6 +24,38 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
   return data;
 }
 
+export async function createCategory(categoryData: { name: string; slug: string; description?: string }): Promise<Category> {
+  const { data, error } = await supabase
+    .from('categories')
+    .insert([categoryData])
+    .select()
+    .single();
+  
+  if (error) throw error;
+  return data;
+}
+
+export async function updateCategory(id: string, categoryData: Partial<{ name: string; slug: string; description?: string }>): Promise<Category> {
+  const { data, error } = await supabase
+    .from('categories')
+    .update(categoryData)
+    .eq('id', id)
+    .select()
+    .single();
+  
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteCategory(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('categories')
+    .delete()
+    .eq('id', id);
+  
+  if (error) throw error;
+}
+
 // ==================== 标签相关 ====================
 
 export async function getTags(): Promise<Tag[]> {
@@ -334,4 +366,113 @@ export async function deleteImage(url: string): Promise<void> {
     .remove([path]);
 
   if (error) throw error;
+}
+
+// ==================== 点赞相关 ====================
+
+// 生成用户唯一标识符（基于浏览器指纹）
+function getUserIdentifier(): string {
+  let identifier = localStorage.getItem('user_identifier');
+  if (!identifier) {
+    identifier = `user_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
+    localStorage.setItem('user_identifier', identifier);
+  }
+  return identifier;
+}
+
+// 点赞作品
+export async function likePhoto(photoId: string): Promise<void> {
+  const userIdentifier = getUserIdentifier();
+  
+  // 插入点赞记录
+  const { error: insertError } = await supabase
+    .from('photo_likes')
+    .insert([{ photo_id: photoId, user_identifier: userIdentifier }]);
+  
+  if (insertError) throw insertError;
+
+  // 更新点赞数
+  const { data: photo } = await supabase
+    .from('photos')
+    .select('like_count')
+    .eq('id', photoId)
+    .maybeSingle();
+  
+  if (photo) {
+    await supabase
+      .from('photos')
+      .update({ like_count: (photo.like_count || 0) + 1 })
+      .eq('id', photoId);
+  }
+}
+
+// 取消点赞
+export async function unlikePhoto(photoId: string): Promise<void> {
+  const userIdentifier = getUserIdentifier();
+  
+  // 删除点赞记录
+  const { error: deleteError } = await supabase
+    .from('photo_likes')
+    .delete()
+    .eq('photo_id', photoId)
+    .eq('user_identifier', userIdentifier);
+  
+  if (deleteError) throw deleteError;
+
+  // 更新点赞数
+  const { data: photo } = await supabase
+    .from('photos')
+    .select('like_count')
+    .eq('id', photoId)
+    .maybeSingle();
+  
+  if (photo && photo.like_count > 0) {
+    await supabase
+      .from('photos')
+      .update({ like_count: photo.like_count - 1 })
+      .eq('id', photoId);
+  }
+}
+
+// 检查用户是否已点赞
+export async function checkPhotoLiked(photoId: string): Promise<boolean> {
+  const userIdentifier = getUserIdentifier();
+  
+  const { data, error } = await supabase
+    .from('photo_likes')
+    .select('id')
+    .eq('photo_id', photoId)
+    .eq('user_identifier', userIdentifier)
+    .maybeSingle();
+  
+  if (error) return false;
+  return !!data;
+}
+
+// 批量检查多个作品的点赞状态
+export async function checkPhotosLiked(photoIds: string[]): Promise<Record<string, boolean>> {
+  if (photoIds.length === 0) return {};
+  
+  const userIdentifier = getUserIdentifier();
+  
+  const { data, error } = await supabase
+    .from('photo_likes')
+    .select('photo_id')
+    .in('photo_id', photoIds)
+    .eq('user_identifier', userIdentifier);
+  
+  if (error) return {};
+  
+  const likedMap: Record<string, boolean> = {};
+  photoIds.forEach(id => {
+    likedMap[id] = false;
+  });
+  
+  if (data) {
+    data.forEach((like: any) => {
+      likedMap[like.photo_id] = true;
+    });
+  }
+  
+  return likedMap;
 }

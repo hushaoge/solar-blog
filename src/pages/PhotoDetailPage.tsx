@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router';
-import { ArrowLeft, MapPin, Camera, Aperture, Timer, Zap, Eye, Calendar } from 'lucide-react';
+import { ArrowLeft, MapPin, Camera, Aperture, Timer, Zap, Eye, Calendar, Heart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { getPhotoById, incrementPhotoViewCount } from '@/db/api';
+import { getPhotoById, incrementPhotoViewCount, likePhoto, unlikePhoto, checkPhotoLiked } from '@/db/api';
 import type { Photo } from '@/types/types';
 import { format } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 export function PhotoDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isLiked, setIsLiked] = useState(false);
+  const [likeCount, setLikeCount] = useState(0);
+  const [isLiking, setIsLiking] = useState(false);
 
   useEffect(() => {
     async function loadPhoto() {
@@ -23,10 +28,14 @@ export function PhotoDetailPage() {
         setLoading(true);
         const data = await getPhotoById(id);
         setPhoto(data);
+        setLikeCount(data?.like_count || 0);
         
         // 增加浏览次数
         if (data) {
           await incrementPhotoViewCount(id);
+          // 检查点赞状态
+          const liked = await checkPhotoLiked(id);
+          setIsLiked(liked);
         }
       } catch (error) {
         console.error('加载作品失败:', error);
@@ -37,6 +46,31 @@ export function PhotoDetailPage() {
 
     loadPhoto();
   }, [id]);
+
+  const handleLike = async () => {
+    if (!id || isLiking) return;
+
+    try {
+      setIsLiking(true);
+      
+      if (isLiked) {
+        await unlikePhoto(id);
+        setIsLiked(false);
+        setLikeCount(prev => Math.max(0, prev - 1));
+        toast.success('已取消喜欢');
+      } else {
+        await likePhoto(id);
+        setIsLiked(true);
+        setLikeCount(prev => prev + 1);
+        toast.success('已添加到喜欢');
+      }
+    } catch (error) {
+      console.error('点赞操作失败:', error);
+      toast.error('操作失败，请稍后重试');
+    } finally {
+      setIsLiking(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -118,12 +152,33 @@ export function PhotoDetailPage() {
                 <span>{photo.view_count} 次浏览</span>
               </div>
               <div className="flex items-center gap-2">
+                <Heart className="h-4 w-4" />
+                <span>{likeCount} 人喜欢</span>
+              </div>
+              <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4" />
                 <span>
                   {format(new Date(photo.created_at), 'yyyy年MM月dd日', { locale: zhCN })}
                 </span>
               </div>
             </div>
+
+            {/* Like Button */}
+            <Button
+              size="lg"
+              variant={isLiked ? "default" : "outline"}
+              onClick={handleLike}
+              disabled={isLiking}
+              className="w-full md:w-auto"
+            >
+              <Heart
+                className={cn(
+                  "mr-2 h-5 w-5",
+                  isLiked && "fill-current"
+                )}
+              />
+              {isLiked ? '已喜欢' : '喜欢这张作品'}
+            </Button>
           </div>
 
           {/* Sidebar - Photo Info */}
